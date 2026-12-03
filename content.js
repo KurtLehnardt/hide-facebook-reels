@@ -1,38 +1,15 @@
 // content.js
 // Hides Reels sections and the sidebar Reels link on Facebook.
+// Uses FBCore from core.js (loaded first, see manifest.json).
 (function () {
-  // Lowercase titles to hide. Add translations here if your Facebook isn't in English.
+  // Lowercase section titles to hide. Add translations here if your Facebook isn't in English.
   const TARGET_TITLES = new Set([
     'reels',
     'reels and short videos',
   ]);
 
-  // Climb from a heading to the nearest ancestor with an inline border-radius (the card).
-  function findCard(el) {
-    let node = el.parentElement;
-    let depth = 0;
-    while (node && node !== document.body && depth < 25) {
-      const style = node.getAttribute('style') || '';
-      if (/border-radius/i.test(style)) {
-        // Hide the wrapper too if the card is its only child (avoids leftover spacing)
-        const wrapper = node.parentElement;
-        if (wrapper && wrapper !== document.body && wrapper.children.length === 1) {
-          return wrapper;
-        }
-        return node;
-      }
-      node = node.parentElement;
-      depth++;
-    }
-    return null;
-  }
-
-  function hideCard(el) {
-    if (el.dataset.sectionChecked) return;
-    el.dataset.sectionChecked = '1';
-    const card = findCard(el);
-    if (card) card.style.setProperty('display', 'none', 'important');
-  }
+  const sections = FBCore.tracker(20);
+  const checkedHref = new WeakMap(); // link -> href already found not to be the Reels hub
 
   // Sidebar / nav "Reels" link. Matches on the link's URL (not class names or text),
   // so it keeps working if Facebook changes its generated classes or your language.
@@ -48,36 +25,34 @@
 
   function hideSidebarReels() {
     document.querySelectorAll('a[href*="/reel"]').forEach(a => {
-      if (a.dataset.sectionChecked) return;
-      if (!isReelsHubLink(a)) return;
-      a.dataset.sectionChecked = '1';
-      // Hide the whole list item so no empty gap is left in the menu
-      const target = a.closest('li') || a;
+      const href = a.getAttribute('href');
+      if (checkedHref.get(a) === href) return;
+      checkedHref.set(a, href);
+      if (!isReelsHubLink(a) || a.closest('[role="main"]')) return;
+      // Hide the whole menu row so no gap is left, but only if the row is just this link.
+      const li = a.closest('li');
+      const target = li && li.querySelectorAll('a').length <= 2 ? li : a;
       target.style.setProperty('display', 'none', 'important');
     });
   }
 
-  function hideSections() {
+  // Reels sections in the feed: found by their heading or by the carousel's aria-label,
+  // then the whole feed unit is hidden.
+  function hideFeedSections() {
+    const candidates = [...document.querySelectorAll('[role="main"] h2, [role="main"] h3, [role="main"] [role="heading"]')]
+      .filter(h => TARGET_TITLES.has(FBCore.normText(h)));
+    candidates.push(...document.querySelectorAll('[role="grid"][aria-label="Reels"]'));
+    for (const el of candidates) {
+      if (sections.isDone(el)) continue;
+      const r = FBCore.findFeedUnit(el);
+      if (!r.done) { sections.fail(el); continue; }
+      if (r.node) FBCore.hide(r.node);
+      sections.markDone(el);
+    }
+  }
+
+  FBCore.watch(() => {
     hideSidebarReels();
-
-    // Headings: text directly in the h2/h3, or inside a span within it
-    document.querySelectorAll('h2, h3').forEach(h => {
-      if (h.dataset.sectionChecked) return;
-      const text = (h.textContent || '').trim().toLowerCase();
-      if (TARGET_TITLES.has(text)) hideCard(h);
-    });
-
-    // Fallback: the Reels carousel itself
-    document.querySelectorAll('[role="grid"][aria-label="Reels"]').forEach(hideCard);
-  }
-
-  // Debounce: Facebook mutates the DOM constantly
-  let timer = null;
-  function schedule() {
-    clearTimeout(timer);
-    timer = setTimeout(hideSections, 150);
-  }
-
-  hideSections();
-  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+    hideFeedSections();
+  });
 })();
