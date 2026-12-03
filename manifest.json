@@ -1,0 +1,13 @@
+{
+    "manifest_version": 3,
+    "name": "Hide Facebook Reels",
+    "version": "1.0.0",
+    "description": "Hides Reels sections and the sidebar Reels link on Facebook.",
+    "content_scripts": [
+      {
+        "matches": ["*://*.facebook.com/*"],
+        "js": ["content.js"],
+        "run_at": "document_idle"
+      }
+    ]
+}
